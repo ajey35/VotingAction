@@ -2,69 +2,133 @@
 
 use anchor_lang::prelude::*;
 
-declare_id!("FqzkXZdwYjurnUKetJCAvaUw5WAqbwzU6gZEwydeEfqS");
+declare_id!("Hqsa1viS9gw58y5PMVVJGkkB4RvmdPjJEpnjz6oXn49K");
 
 #[program]
 pub mod counter {
     use super::*;
-
-    pub fn close(_ctx: Context<CloseCounter>) -> Result<()> {
+    pub fn init_poll(
+        ctx: Context<InitPollInst>,
+        poll_id: u64,
+        desc: String,
+        start_at: u64,
+        end_at: u64,
+    ) -> Result<()> {
+        let poll = &mut ctx.accounts.poll;
+        poll.poll_id = poll_id;
+        poll.desc = desc;
+        poll.start_at= start_at;
+        poll.end_at = end_at;
+        poll.cadidate_count = 0;
+        msg!("Poll Initilized With \n poll_id :{} \n poll_desc : {} \n poll_start_at : {} \n poll_end_at : {} \n cadidate_count : {}",poll.poll_id,poll.desc,poll.start_at,poll.end_at,poll.cadidate_count);
         Ok(())
     }
-
-    pub fn decrement(ctx: Context<Update>) -> Result<()> {
-        ctx.accounts.counter.count = ctx.accounts.counter.count.checked_sub(1).unwrap();
+    pub fn init_candidate(
+        ctx: Context<InitCandidate>,
+        _poll_id: u64,
+        candidate_name: String,
+    ) -> Result<()> {
+        let candidate = &mut ctx.accounts.candidate;
+        let poll = &mut ctx.accounts.poll;
+        candidate.candidate_name = candidate_name;
+        candidate.candidate_votes = 0;
+        poll.cadidate_count += 1;
+        msg!(
+            "Initilized Candidate  {}  and Votes {}",
+            candidate.candidate_name,
+            candidate.candidate_votes
+        );
         Ok(())
     }
-
-    pub fn increment(ctx: Context<Update>) -> Result<()> {
-        ctx.accounts.counter.count = ctx.accounts.counter.count.checked_add(1).unwrap();
-        Ok(())
-    }
-
-    pub fn initialize(_ctx: Context<InitializeCounter>) -> Result<()> {
-        Ok(())
-    }
-
-    pub fn set(ctx: Context<Update>, value: u8) -> Result<()> {
-        ctx.accounts.counter.count = value.clone();
+    pub fn vote(
+        ctx: Context<VoteInstruction>,
+        _poll_id: u64,
+        _candidate_name: String,
+    ) -> Result<()> {
+        let candidate = &mut ctx.accounts.candidate;
+        candidate.candidate_votes += 1;
+        msg!(
+            "Candidate {} is Voted and Its Votes {}",
+            candidate.candidate_name,
+            candidate.candidate_votes
+        );
         Ok(())
     }
 }
+//Defnation of Accounts used in the Program!
 
-#[derive(Accounts)]
-pub struct InitializeCounter<'info> {
-    #[account(mut)]
-    pub payer: Signer<'info>,
-
-    #[account(
-  init,
-  space = 8 + Counter::INIT_SPACE,
-  payer = payer
-    )]
-    pub counter: Account<'info, Counter>,
-    pub system_program: Program<'info, System>,
-}
-#[derive(Accounts)]
-pub struct CloseCounter<'info> {
-    #[account(mut)]
-    pub payer: Signer<'info>,
-
-    #[account(
-  mut,
-  close = payer, // close account and return lamports to payer
-    )]
-    pub counter: Account<'info, Counter>,
-}
-
-#[derive(Accounts)]
-pub struct Update<'info> {
-    #[account(mut)]
-    pub counter: Account<'info, Counter>,
+#[account]
+#[derive(InitSpace)]
+pub struct Candidate {
+    #[max_len(32)]
+    pub candidate_name: String,
+    pub candidate_votes: u64,
 }
 
 #[account]
 #[derive(InitSpace)]
-pub struct Counter {
-    count: u8,
+pub struct PollAccount {
+    pub poll_id: u64,
+    #[max_len(280)]
+    pub desc: String,
+    pub start_at: u64,
+    pub end_at: u64,
+    pub cadidate_count: u64,
+}
+
+//Defnation of All Instructions used in the Program!
+#[derive(Accounts)]
+#[instruction(poll_id:u64)]
+pub struct InitPollInst<'info> {
+    #[account(mut)]
+    pub user: Signer<'info>,
+    #[account(
+        init,
+        payer=user,
+        seeds=[poll_id.to_le_bytes().as_ref()],
+        space=8+PollAccount::INIT_SPACE,
+        bump
+
+    )]
+    pub poll: Account<'info, PollAccount>,
+    pub system_program: Program<'info, System>,
+}
+#[derive(Accounts)]
+#[instruction(poll_id:u64,candidate_name:String)]
+pub struct InitCandidate<'info> {
+    #[account(mut)]
+    pub user: Signer<'info>,
+    #[account(
+        mut,
+        seeds=[poll_id.to_le_bytes().as_ref()],
+        bump
+
+    )]
+    pub poll: Account<'info, PollAccount>,
+    #[account(
+        init,
+        payer=user,
+        space=8+Candidate::INIT_SPACE,
+        seeds=[poll_id.to_le_bytes().as_ref(),candidate_name.as_ref()],
+        bump
+    )]
+    pub candidate: Account<'info, Candidate>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+#[instruction(poll_id:u64,candidate_name:String)]
+pub struct VoteInstruction<'info> {
+    pub user: Signer<'info>,
+    #[account(
+        seeds=[poll_id.to_le_bytes().as_ref()],
+        bump
+    )]
+    pub poll: Account<'info, PollAccount>,
+    #[account(
+        mut,
+        seeds=[poll_id.to_le_bytes().as_ref(),candidate_name.as_ref()],
+        bump
+    )]
+    pub candidate: Account<'info, Candidate>,
 }
